@@ -2,14 +2,31 @@ name: Update data
 
 on:
   workflow_dispatch:
+    inputs:
+      action:
+        description: "Change the watchlist before updating (optional)"
+        type: choice
+        options: [none, add, remove]
+        default: none
+      section:
+        description: "Which list"
+        type: choice
+        options: [stocks, forex]
+        default: stocks
+      symbols:
+        description: "Tickers or pairs, separated by spaces (e.g. TSLA META or EURGBP)"
+        type: string
+        default: ""
   push:
     branches: [main]
-    paths: ["config/watchlist.json", "pipeline/**"]
+    paths: ["config/watchlist.json", "pipeline/**", "site/**", ".github/workflows/update-data.yml"]
   schedule:
     - cron: "30 21 * * 1-5"   # after US market close, Mon-Fri (UTC)
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: update-data
@@ -26,16 +43,44 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
+      - name: Change watchlist
+        if: github.event_name == 'workflow_dispatch' && inputs.action != 'none' && inputs.symbols != ''
+        env:
+          ACTION: ${{ inputs.action }}
+          SECTION: ${{ inputs.section }}
+          SYMBOLS: ${{ inputs.symbols }}
+        run: |
+          # word-splitting of $SYMBOLS is intended; each word is validated by the script
+          python -m pipeline.watchlist "$ACTION" "$SECTION" $SYMBOLS
       - run: python -m pipeline.fetch
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
       - run: python -m pipeline.analyze
-      - name: Commit refreshed data
+      - name: Commit watchlist and refreshed data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898733+github-actions[bot]@users.noreply.github.com"
-          git add data/
-          if git diff --cached --quiet; then echo "No data changes"; exit 0; fi
+          git add data/ config/watchlist.json
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Update market data $(date -u +%Y-%m-%d)"
           git pull --rebase origin main
           git push
+      - name: Build site
+        run: |
+          mkdir -p _site/data
+          cp -r site/. _site/
+          cp data/analysis.json _site/data/
+          cp config/watchlist.json _site/data/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

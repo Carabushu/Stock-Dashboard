@@ -77,8 +77,29 @@ Each instrument also gets a plain-English **reasons** list explaining the score.
 
 This is a personal research tool, not financial advice.
 
+## Step 3: the dashboard page
+
+`site/` is a plain HTML/JS page (no build step). It reads `data/analysis.json` and
+shows a Stocks tab and a Forex tab, market context, today's setups, a sortable
+watchlist with score bars and signals, CSV export, and a detail panel per ticker
+with a candlestick chart (EMA 20/50/200, stop and target lines), the score
+breakdown, the reasons, indicators and fundamentals.
+
+**Adding and removing tickers from the page:** the + Add and ✕ buttons run the
+*Update data* workflow with your change. Two ways:
+- *No setup:* the page links you to the workflow on GitHub; click **Run workflow** and
+  fill in action / section / symbols.
+- *One click:* in ⚙ Settings, paste a fine-grained GitHub token limited to this repo
+  with **Actions: read and write**. It is stored only in your browser.
+
+Preview locally: `python -m pipeline.analyze`, then copy `site/`, `data/analysis.json`
+and `config/watchlist.json` into one folder (`data/` for the JSON) and run
+`python -m http.server` there. Keys: `/` filter, `Esc` close, `R` reload.
+
+Chart library: TradingView Lightweight Charts 4.2 (Apache-2.0), vendored in `site/vendor/`.
+
 ## Roadmap
 1. Data pipeline ✅
 2. Analysis engine ✅: indicators (RSI, MACD, EMAs, ATR, Bollinger, RS vs SPY) and an explained score
-3. Dashboard page: watchlist with add/remove, detail panel with chart, forex section, market context
+3. Dashboard page ✅: watchlist with add/remove, detail panel with chart, forex section, market context
 4. Daily GitHub Action + GitHub Pages hosting
