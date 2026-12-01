@@ -135,9 +135,21 @@ def fetch_instrument(section: str, symbol: str, retries: int = 3) -> dict:
     return {"symbol": symbol, "yahoo": ysym, "error": str(last_err)}
 
 
+_csv_blocked = False
+
+
 def fetch_fred(series_id: str, start: str = "2015-01-01", retries: int = 3) -> list[dict]:
-    """Use the FRED API when FRED_API_KEY is set (fast, reliable), else the public CSV."""
+    """Use the FRED API when FRED_API_KEY is set (reliable), else the public CSV.
+
+    The public CSV often times out from cloud servers such as GitHub Actions, so
+    after its first timeout we stop trying it for the rest of the run.
+    """
+    global _csv_blocked
     key = os.environ.get("FRED_API_KEY")
+    if not key and _csv_blocked:
+        raise RuntimeError("FRED CSV unreachable; set FRED_API_KEY")
+    if not key:
+        retries = 1
     last_err = None
     for attempt in range(retries):
         try:
@@ -153,11 +165,17 @@ def fetch_fred(series_id: str, start: str = "2015-01-01", retries: int = 3) -> l
             resp = requests.get(
                 "https://fred.stlouisfed.org/graph/fredgraph.csv",
                 params={"id": series_id, "cosd": start},
-                timeout=(10, 90),
+                timeout=(10, 30),
                 headers={"User-Agent": "Mozilla/5.0 (stock-dashboard)"},
             )
             resp.raise_for_status()
             return parse_fred_csv(resp.text)
+        except requests.Timeout as e:
+            last_err = e
+            if not key:
+                _csv_blocked = True
+                break
+            time.sleep(3 * (attempt + 1))
         except Exception as e:
             last_err = e
             time.sleep(3 * (attempt + 1))

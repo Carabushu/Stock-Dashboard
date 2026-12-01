@@ -32,6 +32,11 @@ Data sources (no API keys needed):
 | Macro: CPI, Fed funds, unemployment, 10Y-2Y curve, HY credit spread, 10Y yield | FRED public CSV |
 | Market fear gauge | VIX (`^VIX`) |
 
+**FRED API key (free, recommended):** FRED's public download often times out
+from GitHub's servers. Get a free key at https://fred.stlouisfed.org/docs/api/api_key.html
+and add it in the repo under Settings → Secrets and variables → Actions as
+`FRED_API_KEY`. Locally: `export FRED_API_KEY=...` before running the fetch.
+
 If one ticker fails, the others still save; failures are listed in the log and
 kept in the JSON with an `error` field.
 
