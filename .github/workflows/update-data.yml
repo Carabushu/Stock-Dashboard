@@ -1,0 +1,38 @@
+name: Update data
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["config/watchlist.json", "pipeline/**"]
+  schedule:
+    - cron: "30 21 * * 1-5"   # after US market close, Mon-Fri (UTC)
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - run: python -m pipeline.fetch
+      - name: Commit refreshed data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898733+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if git diff --cached --quiet; then echo "No data changes"; exit 0; fi
+          git commit -m "Update market data $(date -u +%Y-%m-%d)"
+          git pull --rebase origin main
+          git push
