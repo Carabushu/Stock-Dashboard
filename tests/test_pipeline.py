@@ -57,3 +57,19 @@ def test_build_snapshot_uses_fetcher_and_keeps_errors():
     snap = fetch.build_snapshot({"stocks": ["AAPL", "BAD"], "forex": ["EURUSD"], "benchmark": "SPY"}, fake)
     assert set(snap["stocks"]) == {"AAPL", "BAD"} and "error" in snap["stocks"]["BAD"]
     assert ("forex", "EURUSD") in calls and snap["benchmark"]["symbol"] == "SPY"
+
+
+def test_parse_fred_json():
+    payload = {"observations": [{"date": "2026-10-01", "value": "3.88"}, {"date": "2026-11-01", "value": "."}]}
+    assert fetch.parse_fred_json(payload) == [{"date": "2026-10-01", "value": 3.88}]
+
+
+def test_build_macro_keeps_stale_series(monkeypatch):
+    def boom(sid, *a, **k):
+        raise RuntimeError("timeout")
+    monkeypatch.setattr(fetch, "fetch_fred", boom)
+    monkeypatch.setattr(fetch, "fetch_instrument", lambda s, sym: {"history": []})
+    prev = {"UNRATE": {"label": "Unemployment rate", "observations": [{"date": "2026-10-01", "value": 4.1}]}}
+    m = fetch.build_macro(prev)
+    assert m["UNRATE"]["stale"] and m["UNRATE"]["observations"][0]["value"] == 4.1
+    assert "observations" not in m["CPIAUCSL"]

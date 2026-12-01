@@ -14,6 +14,7 @@ import io
 import json
 import logging
 import math
+import os
 import sys
 import time
 from datetime import datetime, timezone
@@ -134,11 +135,43 @@ def fetch_instrument(section: str, symbol: str, retries: int = 3) -> dict:
     return {"symbol": symbol, "yahoo": ysym, "error": str(last_err)}
 
 
-def fetch_fred(series_id: str, start: str = "2015-01-01") -> list[dict]:
-    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}&cosd={start}"
-    resp = requests.get(url, timeout=30, headers={"User-Agent": "stock-dashboard/1.0"})
-    resp.raise_for_status()
-    return parse_fred_csv(resp.text)
+def fetch_fred(series_id: str, start: str = "2015-01-01", retries: int = 3) -> list[dict]:
+    """Use the FRED API when FRED_API_KEY is set (fast, reliable), else the public CSV."""
+    key = os.environ.get("FRED_API_KEY")
+    last_err = None
+    for attempt in range(retries):
+        try:
+            if key:
+                resp = requests.get(
+                    "https://api.stlouisfed.org/fred/series/observations",
+                    params={"series_id": series_id, "api_key": key, "file_type": "json",
+                            "observation_start": start},
+                    timeout=30,
+                )
+                resp.raise_for_status()
+                return parse_fred_json(resp.json())
+            resp = requests.get(
+                "https://fred.stlouisfed.org/graph/fredgraph.csv",
+                params={"id": series_id, "cosd": start},
+                timeout=(10, 90),
+                headers={"User-Agent": "Mozilla/5.0 (stock-dashboard)"},
+            )
+            resp.raise_for_status()
+            return parse_fred_csv(resp.text)
+        except Exception as e:
+            last_err = e
+            time.sleep(3 * (attempt + 1))
+    raise RuntimeError(f"{series_id}: {last_err}")
+
+
+def parse_fred_json(payload: dict) -> list[dict]:
+    out = []
+    for o in payload.get("observations", []):
+        try:
+            out.append({"date": o["date"], "value": float(o["value"])})
+        except (KeyError, ValueError):
+            continue
+    return out
 
 
 def parse_fred_csv(text: str) -> list[dict]:
@@ -152,14 +185,26 @@ def parse_fred_csv(text: str) -> list[dict]:
     ]
 
 
-def build_macro() -> dict:
+def load_previous(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text())
+    except Exception:
+        return {}
+
+
+def build_macro(previous: dict | None = None) -> dict:
+    previous = previous or {}
     macro = {}
     for sid, label in FRED_SERIES.items():
         try:
             macro[sid] = {"label": label, "observations": fetch_fred(sid)}
         except Exception as e:
             log.warning("FRED %s failed: %s", sid, e)
-            macro[sid] = {"label": label, "error": str(e)}
+            old = previous.get(sid, {})
+            if old.get("observations"):
+                macro[sid] = {**old, "stale": True, "error": str(e)}
+            else:
+                macro[sid] = {"label": label, "error": str(e)}
     vix = fetch_instrument("index", "^VIX")
     macro["VIX"] = {
         "label": "CBOE Volatility Index",
@@ -195,7 +240,7 @@ def main() -> int:
     snap = build_snapshot(wl)
     snap["generated_at"] = generated
     write_json(DATA / "snapshot.json", snap)
-    macro = build_macro()
+    macro = build_macro(load_previous(DATA / "macro.json"))
     macro["generated_at"] = generated
     write_json(DATA / "macro.json", macro)
 

@@ -27,6 +27,8 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
       - run: python -m pipeline.fetch
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
       - name: Commit refreshed data
         run: |
           git config user.name "github-actions[bot]"
